@@ -1,0 +1,528 @@
+import 'package:flutter/material.dart';
+
+void main() {
+  runApp(const MessagingResponsiveApp());
+}
+
+class MessagingResponsiveApp extends StatelessWidget {
+  const MessagingResponsiveApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Mensagens Responsivas M3',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: Colors.indigo,
+      ),
+      home: const InboxHomePage(),
+    );
+  }
+}
+
+// ==========================================
+// 1. MODELO E DADOS EXEMPLO DE MENSAGENS
+// ==========================================
+class MessageItem {
+  final String id;
+  final String sender;
+  final String initials;
+  final String subject;
+  final String body;
+  final String timeLabel;
+  final bool unread;
+  final String category; // 'Inbox', 'Starred', 'Sent', 'Archive'
+
+  const MessageItem({
+    required this.id,
+    required this.sender,
+    required this.initials,
+    required this.subject,
+    required this.body,
+    required this.timeLabel,
+    this.unread = false,
+    this.category = 'Inbox',
+  });
+}
+
+final List<MessageItem> _sampleMessages = [
+  const MessageItem(
+    id: '1',
+    sender: 'Marina Costa',
+    initials: 'MC',
+    subject: 'Layout responsivo pronto para revisão',
+    body:
+        'Testei a troca entre NavigationBar e NavigationRail ao arrastar a borda da janela. As transições suaves ficaram bem naturais no Material 3.',
+    timeLabel: '09:15',
+    unread: true,
+    category: 'Inbox',
+  ),
+  const MessageItem(
+    id: '2',
+    sender: 'Equipe Flutter',
+    initials: 'EF',
+    subject: 'Dicas de breakpoints e animações',
+    body:
+        'Use LayoutBuilder ou MediaQuery para alternar entre navegação inferior, barra lateral compacta e painel de detalhes lado a lado sem estourar o espaço.',
+    timeLabel: 'Ontem',
+    unread: true,
+    category: 'Inbox',
+  ),
+  const MessageItem(
+    id: '3',
+    sender: 'Rafael Almeida',
+    initials: 'RA',
+    subject: 'Resumo da sprint de interface',
+    body:
+        'Atualizamos os cards de conversa com esquemas de cores do ColorScheme e garantimos boa leitura tanto em telas estreitas quanto em janelas largas.',
+    timeLabel: 'Seg',
+    category: 'Starred',
+  ),
+  const MessageItem(
+    id: '4',
+    sender: 'Camila Rocha',
+    initials: 'CR',
+    subject: 'Re: Protótipo da tela de mensagens',
+    body:
+        'Enviei os testes da visualização mestre-detalhe. Quando a tela passa de 840px, a leitura da mensagem ao lado da lista melhora bastante.',
+    timeLabel: 'Dom',
+    category: 'Sent',
+  ),
+  const MessageItem(
+    id: '5',
+    sender: 'Lucas Pereira',
+    initials: 'LP',
+    subject: 'Arquivado: Especificação inicial',
+    body:
+        'Documento inicial da arquitetura de navegação e componentes visuais arquivado após a validação do protótipo.',
+    timeLabel: '28 nov',
+    category: 'Archive',
+  ),
+];
+
+// ==========================================
+// 2. NAVEGAÇÃO RESPONSIVA + ANIMAÇÕES
+// ==========================================
+class InboxHomePage extends StatefulWidget {
+  const InboxHomePage({super.key});
+
+  @override
+  State<InboxHomePage> createState() => _InboxHomePageState();
+}
+
+class _InboxHomePageState extends State<InboxHomePage> {
+  int _selectedDestination = 0;
+  String? _selectedMessageId = _sampleMessages.first.id;
+
+  static const List<_NavDestination> _destinations = [
+    _NavDestination(
+      label: 'Entrada',
+      icon: Icons.inbox_outlined,
+      selectedIcon: Icons.inbox,
+      filter: 'Inbox',
+    ),
+    _NavDestination(
+      label: 'Favoritos',
+      icon: Icons.star_border,
+      selectedIcon: Icons.star,
+      filter: 'Starred',
+    ),
+    _NavDestination(
+      label: 'Enviados',
+      icon: Icons.send_outlined,
+      selectedIcon: Icons.send,
+      filter: 'Sent',
+    ),
+    _NavDestination(
+      label: 'Arquivo',
+      icon: Icons.archive_outlined,
+      selectedIcon: Icons.archive,
+      filter: 'Archive',
+    ),
+  ];
+
+  List<MessageItem> _messagesForDestination(int index) {
+    final filter = _destinations[index].filter;
+    final filtered =
+        _sampleMessages.where((msg) => msg.category == filter).toList();
+    return filtered.isNotEmpty ? filtered : _sampleMessages;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final visibleMessages = _messagesForDestination(_selectedDestination);
+
+    MessageItem? selectedMessage;
+    for (final msg in visibleMessages) {
+      if (msg.id == _selectedMessageId) {
+        selectedMessage = msg;
+        break;
+      }
+    }
+    selectedMessage ??=
+        visibleMessages.isNotEmpty ? visibleMessages.first : null;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final isCompact = width < 600;
+        final isMedium = width >= 600 && width < 840;
+        final isExpanded = width >= 840;
+
+        final messageListPane = _MessageListPane(
+          title: _destinations[_selectedDestination].label,
+          messages: visibleMessages,
+          selectedMessageId: selectedMessage?.id,
+          onSelectMessage: (message) {
+            setState(() {
+              _selectedMessageId = message.id;
+            });
+            if (!isExpanded) {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MessageDetailPage(message: message),
+                ),
+              );
+            }
+          },
+        );
+
+        Widget contentArea;
+        if (isExpanded) {
+          contentArea = Row(
+            children: [
+              SizedBox(
+                width: 360,
+                child: messageListPane,
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: selectedMessage != null
+                      ? MessageDetailPane(
+                          key: ValueKey(selectedMessage.id),
+                          message: selectedMessage,
+                        )
+                      : const Center(
+                          child: Text('Selecione uma mensagem para ler.'),
+                        ),
+                ),
+              ),
+            ],
+          );
+        } else {
+          contentArea = messageListPane;
+        }
+
+        return Scaffold(
+          backgroundColor: colorScheme.surface,
+          body: Row(
+            children: [
+              // NavigationRail animado para telas médias e expandidas (>= 600px)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeInOut,
+                width: isCompact ? 0 : (isExpanded ? 200 : 80),
+                child: isCompact
+                    ? const SizedBox.shrink()
+                    : NavigationRail(
+                        extended: isExpanded,
+                        selectedIndex: _selectedDestination,
+                        onDestinationSelected: (index) {
+                          setState(() {
+                            _selectedDestination = index;
+                            final nextList = _messagesForDestination(index);
+                            _selectedMessageId =
+                                nextList.isNotEmpty ? nextList.first.id : null;
+                          });
+                        },
+                        leading: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: FloatingActionButton.small(
+                            onPressed: () {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Nova mensagem (exemplo)'),
+                                ),
+                              );
+                            },
+                            child: const Icon(Icons.edit_outlined),
+                          ),
+                        ),
+                        destinations: [
+                          for (final dest in _destinations)
+                            NavigationRailDestination(
+                              icon: Icon(dest.icon),
+                              selectedIcon: Icon(dest.selectedIcon),
+                              label: Text(dest.label),
+                            ),
+                        ],
+                      ),
+              ),
+              if (!isCompact) const VerticalDivider(width: 1),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: KeyedSubtree(
+                    key: ValueKey('$_selectedDestination-$isMedium-$isExpanded'),
+                    child: contentArea,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          // NavigationBar para telas compactas (< 600px)
+          bottomNavigationBar: isCompact
+              ? NavigationBar(
+                  selectedIndex: _selectedDestination,
+                  onDestinationSelected: (index) {
+                    setState(() {
+                      _selectedDestination = index;
+                      final nextList = _messagesForDestination(index);
+                      _selectedMessageId =
+                          nextList.isNotEmpty ? nextList.first.id : null;
+                    });
+                  },
+                  destinations: [
+                    for (final dest in _destinations)
+                      NavigationDestination(
+                        icon: Icon(dest.icon),
+                        selectedIcon: Icon(dest.selectedIcon),
+                        label: dest.label,
+                      ),
+                  ],
+                )
+              : null,
+          floatingActionButton: isCompact
+              ? FloatingActionButton(
+                  onPressed: () {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Nova mensagem (exemplo)'),
+                      ),
+                    );
+                  },
+                  child: const Icon(Icons.edit_outlined),
+                )
+              : null,
+        );
+      },
+    );
+  }
+}
+
+class _NavDestination {
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+  final String filter;
+
+  const _NavDestination({
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+    required this.filter,
+  });
+}
+
+// ==========================================
+// 3. LISTA DE MENSAGENS E DETALHES
+// ==========================================
+class _MessageListPane extends StatelessWidget {
+  final String title;
+  final List<MessageItem> messages;
+  final String? selectedMessageId;
+  final ValueChanged<MessageItem> onSelectMessage;
+
+  const _MessageListPane({
+    required this.title,
+    required this.messages,
+    required this.selectedMessageId,
+    required this.onSelectMessage,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title),
+      ),
+      body: ListView.separated(
+        padding: const EdgeInsets.all(12),
+        itemCount: messages.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          final message = messages[index];
+          final isSelected = message.id == selectedMessageId;
+
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? colorScheme.secondaryContainer
+                  : colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              leading: CircleAvatar(
+                backgroundColor: isSelected
+                    ? colorScheme.primary
+                    : colorScheme.primaryContainer,
+                foregroundColor: isSelected
+                    ? colorScheme.onPrimary
+                    : colorScheme.onPrimaryContainer,
+                child: Text(message.initials),
+              ),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      message.sender,
+                      style: TextStyle(
+                        fontWeight: message.unread
+                            ? FontWeight.bold
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    message.timeLabel,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 4),
+                  Text(
+                    message.subject,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight:
+                          message.unread ? FontWeight.w600 : FontWeight.normal,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    message.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+              onTap: () => onSelectMessage(message),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class MessageDetailPane extends StatelessWidget {
+  final MessageItem message;
+
+  const MessageDetailPane({
+    super.key,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Card(
+        elevation: 0,
+        color: colorScheme.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: colorScheme.outlineVariant),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor: colorScheme.primaryContainer,
+                    foregroundColor: colorScheme.onPrimaryContainer,
+                    child: Text(message.initials),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          message.sender,
+                          style: textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          'Recebido às ${message.timeLabel}',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text(
+                message.subject,
+                style: textTheme.headlineSmall,
+              ),
+              const Divider(height: 28),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Text(
+                    message.body,
+                    style: textTheme.bodyLarge?.copyWith(height: 1.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class MessageDetailPage extends StatelessWidget {
+  final MessageItem message;
+
+  const MessageDetailPage({
+    super.key,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(message.sender),
+      ),
+      body: MessageDetailPane(message: message),
+    );
+  }
+}
