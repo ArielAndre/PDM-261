@@ -1,0 +1,54 @@
+import 'package:flutter/foundation.dart';
+import '../models/produto.dart';
+
+class CarrinhoProvider extends ChangeNotifier {
+  final Map<String, int> _quantidades = {};
+
+  final List<Produto> _catalogo = const [
+    Produto(id: 'p1', nome: 'Teclado Mecânico RGB', preco: 350.00),
+    Produto(id: 'p2', nome: 'Mouse Sem Fio Ergônomico', preco: 180.50),
+    Produto(id: 'p3', nome: 'Monitor 27" IPS 144Hz', preco: 1499.90),
+    Produto(id: 'p4', nome: 'Headset Noise Cancelling', preco: 420.00),
+  ];
+
+  List<Produto> get catalogo => _catalogo;
+
+  Map<String, int> get itens => {..._quantidades};
+
+  int get totalItens =>
+      _quantidades.values.fold(0, (soma, qtd) => soma + qtd);
+
+  double get valorTotal {
+    double total = 0.0;
+    _quantidades.forEach((produtoId, qtd) {
+      final produto = _catalogo.firstWhere((p) => p.id == produtoId);
+      total += produto.preco * qtd;
+    });
+    return total;
+  }
+
+  void adicionarItem(String produtoId) {
+    if (_quantidades.containsKey(produtoId)) {
+      _quantidades[produtoId] = _quantidades[produtoId]! + 1;
+    } else {
+      _quantidades[produtoId] = 1;
+    }
+    notifyListeners();
+  }
+
+  void removerUnidade(String produtoId) {
+    if (!_quantidades.containsKey(produtoId)) return;
+
+    if (_quantidades[produtoId]! > 1) {
+      _quantidades[produtoId] = _quantidades[produtoId]! - 1;
+    } else {
+      _quantidades.remove(produtoId);
+    }
+    notifyListeners();
+  }
+
+  void limparCarrinho() {
+    _quantidades.clear();
+    notifyListeners();
+  }
+}
