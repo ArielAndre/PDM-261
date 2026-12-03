@@ -1,0 +1,311 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+void main() {
+  runApp(
+    const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: CepConsultaScreen(),
+    ),
+  );
+}
+
+class Endereco {
+  final String cep;
+  final String logradouro;
+  final String complemento;
+  final String bairro;
+  final String localidade;
+  final String uf;
+
+  const Endereco({
+    required this.cep,
+    required this.logradouro,
+    required this.complemento,
+    required this.bairro,
+    required this.localidade,
+    required this.uf,
+  });
+
+  factory Endereco.fromJson(Map<String, dynamic> json) {
+    if (json['erro'] == true || json['erro'] == 'true') {
+      throw const FormatException('CEP não encontrado na base do ViaCEP.');
+    }
+
+    String limparCampo(dynamic valor) {
+      final texto = (valor ?? '').toString().trim();
+      return texto.isEmpty ? 'Não informado' : texto;
+    }
+
+    return Endereco(
+      cep: limparCampo(json['cep']),
+      logradouro: limparCampo(json['logradouro']),
+      complemento: limparCampo(json['complemento']),
+      bairro: limparCampo(json['bairro']),
+      localidade: limparCampo(json['localidade']),
+      uf: limparCampo(json['uf']),
+    );
+  }
+}
+
+class ViaCepService {
+  static const String _baseUrl = 'https://viacep.com.br/ws';
+
+  Future<Endereco> buscarCep(String cepInformado) async {
+    final cepLimpo = cepInformado.replaceAll(RegExp(r'[^0-9]'), '');
+
+    if (cepLimpo.length != 8) {
+      throw const FormatException('Informe um CEP válido com 8 dígitos.');
+    }
+
+    final uri = Uri.parse('$_baseUrl/$cepLimpo/json/');
+
+    try {
+      final response = await http.get(uri).timeout(
+            const Duration(seconds: 10),
+          );
+
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> data =
+            jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+        return Endereco.fromJson(data);
+      } else if (response.statusCode == 400) {
+        throw const FormatException('Formato de CEP inválido para a API.');
+      } else {
+        throw Exception('Erro no servidor ViaCEP (Código ${response.statusCode}).');
+      }
+    } on SocketException {
+      throw Exception('Sem conexão com a internet. Verifique sua rede.');
+    } on TimeoutException {
+      throw Exception('A consulta demorou muito. Tente novamente.');
+    } on FormatException catch (e) {
+      throw Exception(e.message);
+    } catch (e) {
+      throw Exception('Erro inesperado ao consultar CEP: $e');
+    }
+  }
+}
+
+class CepConsultaScreen extends StatefulWidget {
+  const CepConsultaScreen({super.key});
+
+  @override
+  State<CepConsultaScreen> createState() => _CepConsultaScreenState();
+}
+
+class _CepConsultaScreenState extends State<CepConsultaScreen> {
+  final TextEditingController _cepController = TextEditingController();
+  final ViaCepService _viaCepService = ViaCepService();
+
+  final List<Endereco> _enderecos = [];
+  bool _isLoading = false;
+  String? _erroMensagem;
+
+  @override
+  void dispose() {
+    _cepController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _consultarCep({String? cepDireto}) async {
+    final entrada = cepDireto ?? _cepController.text;
+
+    setState(() {
+      _isLoading = true;
+      _erroMensagem = null;
+    });
+
+    try {
+      final endereco = await _viaCepService.buscarCep(entrada);
+
+      setState(() {
+        _enderecos.removeWhere((item) => item.cep == endereco.cep);
+        _enderecos.insert(0, endereco);
+        if (cepDireto == null) {
+          _cepController.clear();
+        }
+      });
+    } catch (e) {
+      setState(() {
+        _erroMensagem = e.toString().replaceFirst('Exception: ', '');
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _atualizarLista() async {
+    if (_enderecos.isEmpty) return;
+
+    final cepsAtuais = _enderecos.map((e) => e.cep).toList();
+    final List<Endereco> atualizados = [];
+
+    for (final cep in cepsAtuais) {
+      try {
+        final itemAtualizado = await _viaCepService.buscarCep(cep);
+        atualizados.add(itemAtualizado);
+      } catch (_) {
+        atualizados.add(_enderecos.firstWhere((e) => e.cep == cep));
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _enderecos
+          ..clear()
+          ..addAll(atualizados);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Consulta de CEP (ViaCEP)'),
+        centerTitle: true,
+        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _cepController,
+                    keyboardType: TextInputType.number,
+                    maxLength: 9,
+                    decoration: const InputDecoration(
+                      labelText: 'Digite o CEP',
+                      hintText: 'Ex.: 60020181 ou 60020-181',
+                      counterText: '',
+                      prefixIcon: Icon(Icons.location_on_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                    onSubmitted: (_) => _consultarCep(),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  height: 54,
+                  child: FilledButton.icon(
+                    onPressed: _isLoading ? null : () => _consultarCep(),
+                    icon: const Icon(Icons.search),
+                    label: const Text('Buscar'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_isLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Column(
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 12),
+                  Text('Consultando endereço...'),
+                ],
+              ),
+            ),
+          if (!_isLoading && _erroMensagem != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Card(
+                color: Colors.red.shade50,
+                child: ListTile(
+                  leading: const Icon(Icons.error_outline, color: Colors.red),
+                  title: const Text(
+                    'Não foi possível concluir a consulta',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(_erroMensagem!),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => _erroMensagem = null),
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _atualizarLista,
+              child: _enderecos.isEmpty
+                  ? ListView(
+                      children: const [
+                        SizedBox(height: 120),
+                        Icon(
+                          Icons.markunread_mailbox_outlined,
+                          size: 64,
+                          color: Colors.grey,
+                        ),
+                        SizedBox(height: 12),
+                        Center(
+                          child: Text(
+                            'Nenhum CEP consultado ainda.\nDigite um CEP acima para começar.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.grey, fontSize: 15),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: _enderecos.length,
+                      itemBuilder: (context, index) {
+                        final item = _enderecos[index];
+                        return Card(
+                          elevation: 2,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'CEP: ${item.cep}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 16,
+                                      ),
+                                    ),
+                                    Chip(
+                                      label:
+                                          Text('${item.localidade} - ${item.uf}'),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text('Logradouro: ${item.logradouro}'),
+                                Text('Bairro: ${item.bairro}'),
+                                Text('Complemento: ${item.complemento}'),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
