@@ -1,0 +1,97 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/carrinho_provider.dart';
+
+class CarrinhoScreen extends StatelessWidget {
+  const CarrinhoScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final carrinho = context.watch<CarrinhoProvider>();
+    final itensList = carrinho.itens.entries.toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Seu Carrinho'),
+      ),
+      body: itensList.isEmpty
+          ? const Center(
+              child: Text(
+                'O carrinho está vazio.',
+                style: TextStyle(fontSize: 16),
+              ),
+            )
+          : Column(
+              children: [
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: itensList.length,
+                    itemBuilder: (context, index) {
+                      final produtoId = itensList[index].key;
+                      final quantidade = itensList[index].value;
+
+                      final produto = carrinho.catalogo.firstWhere(
+                        (p) => p.id == produtoId,
+                      );
+                      final subtotal = produto.preco * quantidade;
+
+                      return ListTile(
+                        title: Text(produto.nome),
+                        subtitle: Text('Subtotal: R\$ ${subtotal.toStringAsFixed(2)}'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.remove_circle_outline),
+                              onPressed: () => carrinho.removerUnidade(produtoId),
+                            ),
+                            Text(
+                              '$quantidade',
+                              style: const TextStyle(fontSize: 16),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.add_circle_outline),
+                              onPressed: () => carrinho.adicionarItem(produtoId),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    border: Border(top: BorderSide(color: Colors.grey.shade300)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Total: R\$ ${carrinho.valorTotal.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      ElevatedButton(
+                        onPressed: () {
+                          carrinho.limparCarrinho();
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Pedido finalizado com sucesso!'),
+                            ),
+                          );
+                        },
+                        child: const Text('Finalizar Compra'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
